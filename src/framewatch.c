@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
 
     unsigned char frame[FRAME_SIZE];
     uint64_t total = 0, valid = 0, corrupt = 0, alerts = 0;
-    uint64_t gaps = 0, regressions = 0, missing = 0;
+    uint64_t regressions = 0, missing = 0;
     uint32_t previous_sequence = 0;
     uint64_t previous_timestamp = 0;
     int have_previous = 0;
@@ -99,14 +99,26 @@ int main(int argc, char **argv) {
 
         ++valid;
         if (have_previous) {
-            if (sequence <= previous_sequence) ++regressions;
-            else if (sequence > previous_sequence + 1u && previous_sequence != UINT32_MAX)
-                missing += (uint64_t)sequence - previous_sequence - 1u;
-            if (timestamp < previous_timestamp) ++regressions;
+            /* Serial-number arithmetic: forward progress may cross UINT32_MAX.
+             * A duplicate, old frame, or ambiguous half-range jump does not
+             * rewind the high-water mark or count the same gap again. */
+            uint32_t distance = sequence - previous_sequence;
+            if (distance == 0 || distance >= UINT32_C(0x80000000)) {
+                ++regressions;
+            } else {
+                missing += (uint64_t)distance - 1u;
+                previous_sequence = sequence;
+            }
+            if (timestamp < previous_timestamp) {
+                ++regressions;
+            } else {
+                previous_timestamp = timestamp;
+            }
+        } else {
+            previous_sequence = sequence;
+            previous_timestamp = timestamp;
+            have_previous = 1;
         }
-        previous_sequence = sequence;
-        previous_timestamp = timestamp;
-        have_previous = 1;
         if (value < minimum || value > maximum) {
             ++alerts;
             printf("ALERT sensor=%u sequence=%" PRIu32 " value=%g\n", sensor, sequence, value);
@@ -117,10 +129,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Input read failed\n");
         return 3;
     }
-    gaps = missing;
     printf("frames=%" PRIu64 " valid=%" PRIu64 " corrupt=%" PRIu64
            " missing_sequences=%" PRIu64 " regressions=%" PRIu64
            " threshold_alerts=%" PRIu64 "\n",
-           total, valid, corrupt, gaps, regressions, alerts);
-    return corrupt || gaps || regressions || alerts ? 2 : 0;
+           total, valid, corrupt, missing, regressions, alerts);
+    return corrupt || missing || regressions || alerts ? 2 : 0;
 }

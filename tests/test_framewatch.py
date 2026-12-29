@@ -42,6 +42,33 @@ class FrameWatchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("missing_sequences=1 regressions=1 threshold_alerts=1", result.stdout)
 
+    def test_sequence_rollover_is_normal(self):
+        result = run_frames(frame(0xFFFFFFFE, 100, 7, 25)
+                            + frame(0xFFFFFFFF, 101, 7, 25)
+                            + frame(0, 102, 7, 25)
+                            + frame(1, 103, 7, 25))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("missing_sequences=0 regressions=0", result.stdout)
+
+    def test_gap_across_rollover(self):
+        result = run_frames(frame(0xFFFFFFFE, 100, 7, 25)
+                            + frame(1, 101, 7, 25))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing_sequences=2 regressions=0", result.stdout)
+
+    def test_late_and_duplicate_frames_do_not_rewind_baseline(self):
+        result = run_frames(b"".join(frame(seq, ts, 7, 25) for seq, ts in
+                                     [(1, 100), (3, 102), (2, 101), (3, 101), (4, 103)]))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing_sequences=1 regressions=4", result.stdout)
+
+    def test_half_range_ambiguity_does_not_create_massive_gap(self):
+        result = run_frames(frame(1, 100, 7, 25)
+                            + frame(0x80000001, 101, 7, 25)
+                            + frame(2, 102, 7, 25))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("missing_sequences=0 regressions=1", result.stdout)
+
     def test_truncated_frame(self):
         result = run_frames(frame(1, 100, 7, 25) + b"FW")
         self.assertEqual(result.returncode, 2)

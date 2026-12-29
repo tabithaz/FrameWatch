@@ -31,8 +31,8 @@ Each frame is exactly 28 bytes. Multi-byte integers and the IEEE 754 float are s
 | 22 | 2 | Reserved, zero |
 | 24 | 4 | CRC-32 of bytes 0–23 |
 
-This is an original synthetic format for demonstrating binary parsing; it does not claim compatibility with a spacecraft protocol. Invalid frames are excluded from the sequence and timestamp baseline. A skipped sequence after an invalid frame is reported as missing. The decoder assumes one globally ordered stream; separate sensors are identified in alerts but do not maintain independent sequence counters.
+This is an original synthetic format for demonstrating binary parsing; it does not claim compatibility with a spacecraft protocol. Invalid frames are excluded from the sequence and timestamp baseline. A skipped sequence after an invalid frame is reported as missing. The decoder assumes one globally ordered stream; separate sensors are identified in alerts but do not maintain independent sequence counters. Sequence numbers use unsigned 32-bit serial arithmetic: rollover from 4294967295 to 0 is normal, and forward jumps smaller than half the sequence space count skipped values. Duplicates, late frames and ambiguous jumps of half the sequence space or more are regressions and cannot rewind the sequence high-water mark. Timestamps use a separate monotonic high-water mark; a frame can contribute both a sequence and a timestamp regression. Missing counts describe observed gaps, not permanent loss (late arrivals do not subtract earlier gaps).
 
 ## Tests
 
-`make test` generates frames in memory and checks nominal processing, CRC damage, truncated input, invalid float values, sequence gaps, timestamp regressions, threshold alerts, argument validation, and missing files. The tests use Python's standard library and do not require external services.
+`make test` generates frames in memory and checks nominal processing, CRC damage, truncated input, invalid float values, sequence gaps, rollover, late/duplicate frames, timestamp regressions, threshold alerts, argument validation, and missing files. The tests use Python's standard library and do not require external services.
