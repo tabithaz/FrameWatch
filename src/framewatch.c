@@ -1,6 +1,11 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <float.h>
+#include <limits.h>
+
+_Static_assert(CHAR_BIT == 8 && sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128,
+               "FrameWatch requires IEEE-754 binary32 and 8-bit bytes");
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,18 +46,19 @@ static int parse_bound(const char *text, double *value) {
 }
 
 static void usage(const char *program) {
-    fprintf(stderr, "Usage: %s INPUT.bin MIN_VALUE MAX_VALUE\n", program);
+    fprintf(stderr, "Usage: %s INPUT.bin|- MIN_VALUE MAX_VALUE [--json]\n", program);
 }
 
 int main(int argc, char **argv) {
     double minimum, maximum;
-    if (argc != 4 || !parse_bound(argv[2], &minimum) ||
+    int json = argc == 5 && strcmp(argv[4], "--json") == 0;
+    if ((argc != 4 && !json) || !parse_bound(argv[2], &minimum) ||
         !parse_bound(argv[3], &maximum) || minimum > maximum) {
         usage(argv[0]);
         return 3;
     }
 
-    FILE *input = fopen(argv[1], "rb");
+    FILE *input = strcmp(argv[1], "-") == 0 ? stdin : fopen(argv[1], "rb");
     if (!input) {
         perror(argv[1]);
         return 3;
@@ -121,17 +127,28 @@ int main(int argc, char **argv) {
         }
         if (value < minimum || value > maximum) {
             ++alerts;
-            printf("ALERT sensor=%u sequence=%" PRIu32 " value=%g\n", sensor, sequence, value);
+            if (!json) printf("ALERT sensor=%u sequence=%" PRIu32 " value=%g\n", sensor, sequence, value);
         }
     }
-    if (fclose(input) != 0) read_error = 1;
+    if (input != stdin && fclose(input) != 0) read_error = 1;
     if (read_error) {
         fprintf(stderr, "Input read failed\n");
         return 3;
     }
-    printf("frames=%" PRIu64 " valid=%" PRIu64 " corrupt=%" PRIu64
+    if (total == 0) {
+        fprintf(stderr, "No frames in input\n");
+        return 3;
+    }
+    if (json) {
+        printf("{\"frames\":%" PRIu64 ",\"valid\":%" PRIu64 ",\"corrupt\":%" PRIu64
+               ",\"missing_sequences\":%" PRIu64 ",\"regressions\":%" PRIu64
+               ",\"threshold_alerts\":%" PRIu64 ",\"status\":\"%s\"}\n",
+               total, valid, corrupt, missing, regressions, alerts,
+               corrupt || missing || regressions || alerts ? "DEGRADED" : "NOMINAL");
+    } else printf("frames=%" PRIu64 " valid=%" PRIu64 " corrupt=%" PRIu64
            " missing_sequences=%" PRIu64 " regressions=%" PRIu64
            " threshold_alerts=%" PRIu64 "\n",
            total, valid, corrupt, missing, regressions, alerts);
+    if (fflush(stdout) != 0 || ferror(stdout)) return 3;
     return corrupt || missing || regressions || alerts ? 2 : 0;
 }

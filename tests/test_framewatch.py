@@ -1,4 +1,5 @@
 import struct
+import json
 import subprocess
 import tempfile
 import unittest
@@ -81,6 +82,19 @@ class FrameWatchTests(unittest.TestCase):
         self.assertIn("Invalid payload", result.stderr)
         self.assertEqual(run_frames(b"", "10", "0").returncode, 3)
         self.assertEqual(run_frames(b"", "nan", "100").returncode, 3)
+
+    def test_stdin_json_reports_alert_and_gap(self):
+        result = subprocess.run([str(EXECUTABLE), "-", "0", "100", "--json"],
+                                input=frame(1, 100, 1, 50) + frame(3, 101, 1, 101),
+                                capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["missing_sequences"], 1)
+        self.assertEqual(report["threshold_alerts"], 1)
+        self.assertEqual(report["status"], "DEGRADED")
+
+    def test_empty_input_fails_closed(self):
+        self.assertEqual(run_frames(b"").returncode, 3)
 
     def test_missing_input(self):
         result = subprocess.run(

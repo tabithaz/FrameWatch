@@ -36,3 +36,12 @@ This is an original synthetic format for demonstrating binary parsing; it does n
 ## Tests
 
 `make test` generates frames in memory and checks nominal processing, CRC damage, truncated input, invalid float values, sequence gaps, rollover, late/duplicate frames, timestamp regressions, threshold alerts, argument validation, and missing files. The tests use Python's standard library and do not require external services.
+
+## Pipeline integration
+
+Use `./framewatch - 0 100 --json < input.bin` for streaming stdin and a single
+JSON summary on stdout. Status is NOMINAL or DEGRADED, and exit codes remain
+0 (nominal), 2 (quality fault), and 3 (invalid input or I/O failure). Empty
+input fails closed. Output is bounded to one summary in JSON mode; diagnostics
+for corrupt frames still go to stderr. The decoder assumes a global sequence
+stream and IEEE-754 binary32 values, not per-sensor sequence counters.
